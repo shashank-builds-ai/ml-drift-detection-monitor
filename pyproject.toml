@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ml-drift-detection-monitor"
+version = "0.1.0"
+description = "Data/model drift monitoring: PSI, KS, Jensen-Shannon, schema and missing-rate checks with threshold alerting. Standard library only."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Shashank Narayandas" }]
+keywords = ["mlops", "drift-detection", "data-quality", "monitoring"]
+
+[project.scripts]
+ml-drift-monitor = "ml_drift_monitor.cli:main"
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.setuptools.packages.find]
+include = ["ml_drift_monitor*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
