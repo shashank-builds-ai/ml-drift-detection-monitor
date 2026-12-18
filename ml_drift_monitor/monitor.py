@@ -35,15 +35,20 @@ class FeatureDrift:
     severity: str = "ok"
     metrics: dict[str, float] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
+    # Categorical features only: per-category share movement, largest first.
+    category_breakdown: list[dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        data: dict[str, Any] = {
             "name": self.name,
             "kind": self.kind,
             "severity": self.severity,
             "metrics": {k: round(v, 6) for k, v in self.metrics.items()},
             "notes": list(self.notes),
         }
+        if self.category_breakdown:
+            data["category_breakdown"] = self.category_breakdown
+        return data
 
 
 @dataclass
@@ -177,9 +182,30 @@ def compare_datasets(
         elif ref_present and cur_present:
             js = stats.jensen_shannon(ref_present, cur_present)
             chi2 = stats.chi_square(ref_present, cur_present)
+            dof = stats.chi_square_dof(ref_present, cur_present)
+            breakdown = stats.category_breakdown(ref_present, cur_present)
             new_cats = sorted({str(v) for v in cur_present} - {str(v) for v in ref_present})
             gone_cats = sorted({str(v) for v in ref_present} - {str(v) for v in cur_present})
-            feature.metrics.update(jensen_shannon=js, chi_square=chi2)
+            feature.metrics.update(
+                jensen_shannon=js,
+                chi_square=chi2,
+                chi_square_dof=float(dof),
+                chi_square_p_value=(
+                    stats.chi_square_p_value(chi2, dof) if dof >= 1 else 1.0
+                ),
+                total_variation=stats.total_variation_distance(
+                    ref_present, cur_present
+                ),
+                cramers_v=stats.cramers_v(ref_present, cur_present),
+            )
+            feature.category_breakdown = [row.to_dict() for row in breakdown]
+            if breakdown and abs(breakdown[0].delta) >= 0.05:
+                top = breakdown[0]
+                feature.notes.append(
+                    f"largest category shift: '{top.category}' "
+                    f"{top.reference_share:.1%} -> {top.current_share:.1%} "
+                    f"({top.delta * 100:+.1f} pts)"
+                )
             severities.append(_severity(js, t.js_warn, t.js_alert))
             if new_cats:
                 feature.notes.append(f"new categories: {', '.join(new_cats)}")

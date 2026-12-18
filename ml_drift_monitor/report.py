@@ -33,7 +33,8 @@ def to_markdown(report: DriftReport) -> str:
         "| --- | --- | --- | --- | --- |",
     ]
     for f in report.features:
-        keys = ("psi", "ks", "jensen_shannon", "chi_square", "mean_shift_std")
+        keys = ("psi", "ks", "jensen_shannon", "total_variation",
+                "cramers_v", "mean_shift_std")
         metrics = ", ".join(
             f"{k}={f.metrics[k]:.3f}" for k in keys if k in f.metrics
         ) or "—"
