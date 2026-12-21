@@ -1,4 +1,7 @@
 import json
+import math
+
+import pytest
 
 from ml_drift_monitor import compare_datasets, to_json, to_markdown
 from ml_drift_monitor import sample
@@ -166,3 +169,19 @@ def test_numeric_metrics_present():
                               sample.generate(300, seed=2))
     age = next(f for f in report.features if f.name == "age")
     assert {"psi", "ks", "mean_reference", "mean_current"} <= set(age.metrics)
+
+
+def test_thresholds_reject_inverted_pair():
+    with pytest.raises(ValueError, match="psi_warn.*must not exceed"):
+        Thresholds(psi_warn=0.3, psi_alert=0.25)
+
+
+@pytest.mark.parametrize("bad", [-0.1, math.nan, math.inf, "0.1", True])
+def test_thresholds_reject_invalid_values(bad):
+    with pytest.raises(ValueError, match="ks_warn"):
+        Thresholds(ks_warn=bad)
+
+
+def test_thresholds_allow_equal_warn_and_alert():
+    thresholds = Thresholds(psi_warn=0.2, psi_alert=0.2)
+    assert thresholds.psi_warn == thresholds.psi_alert == 0.2

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -26,6 +27,33 @@ class Thresholds:
     missing_alert: float = 0.15
     mean_shift_warn: float = 0.5   # in reference standard deviations
     mean_shift_alert: float = 1.0
+
+    def __post_init__(self) -> None:
+        # A NaN or inverted cut-off would otherwise fail every severity
+        # comparison silently and report drifted features as "ok".
+        pairs = (
+            ("psi", self.psi_warn, self.psi_alert),
+            ("ks", self.ks_warn, self.ks_alert),
+            ("js", self.js_warn, self.js_alert),
+            ("missing", self.missing_warn, self.missing_alert),
+            ("mean_shift", self.mean_shift_warn, self.mean_shift_alert),
+        )
+        for name, warn, alert in pairs:
+            for label, value in (("warn", warn), ("alert", alert)):
+                if isinstance(value, bool) or not isinstance(value, (int, float)):
+                    raise ValueError(
+                        f"{name}_{label} must be a number, got {value!r}"
+                    )
+                if not math.isfinite(value) or value < 0:
+                    raise ValueError(
+                        f"{name}_{label} must be finite and non-negative, "
+                        f"got {value!r}"
+                    )
+            if warn > alert:
+                raise ValueError(
+                    f"{name}_warn ({warn}) must not exceed "
+                    f"{name}_alert ({alert})"
+                )
 
 
 @dataclass

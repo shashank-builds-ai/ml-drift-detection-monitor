@@ -125,7 +125,7 @@ for row in category_breakdown(reference, current):    # largest move first
 
 ## Tests
 
-43 tests cover the statistics (including KS tie handling, JS bounds, total variation, Cramér's V, chi-square p-values against known critical values, and per-category breakdowns), severity roll-up, schema/type/missing-rate checks, custom thresholds, report rendering, the seeded generator, and the CLI (demo, CSV compare, JSON output, `--fail-on-drift` exit code).
+50 tests cover the statistics (including KS tie handling, JS bounds, total variation, Cramér's V, chi-square p-values against known critical values, and per-category breakdowns), severity roll-up, schema/type/missing-rate checks, custom thresholds (including rejection of inverted, negative, or non-finite cut-offs), report rendering, the seeded generator, and the CLI (demo, CSV compare, JSON output, `--fail-on-drift` exit code).
 
 ## Limitations
 
