@@ -10,7 +10,8 @@ from typing import Any
 
 from . import sample
 from .monitor import compare_datasets
-from .report import to_json, to_markdown
+from .report import to_json, to_markdown, windowed_to_json, windowed_to_markdown
+from .windowed import windowed_drift
 
 
 def _coerce(value: str) -> Any:
@@ -46,6 +47,21 @@ def _emit(report, args) -> int:
     return 0
 
 
+def _emit_windowed(report, args) -> int:
+    text = (windowed_to_json(report) if args.format == "json"
+            else windowed_to_markdown(report))
+    if args.out:
+        Path(args.out).write_text(text, encoding="utf-8")
+        print(f"wrote {args.out} (verdict: {report.overall_verdict})")
+    else:
+        print(text)
+    # Any drifted window fails the gate; sustained_drift in the report
+    # is the triage signal for "blip vs moved distribution".
+    if args.fail_on_drift and report.overall_verdict == "drift":
+        return 2
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="ml-drift-monitor")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -61,6 +77,12 @@ def main(argv: list[str] | None = None) -> int:
     compare.add_argument("--out", help="write report to this file")
     compare.add_argument("--fail-on-drift", action="store_true",
                          help="exit 2 when verdict is drift (CI gate)")
+    compare.add_argument("--window-size", type=int, default=None,
+                         help="compare consecutive windows of this many current "
+                              "rows against the reference (drift timeline)")
+    compare.add_argument("--sustained-windows", type=int, default=2,
+                         help="consecutive drift windows that count as sustained "
+                              "(with --window-size)")
 
     args = parser.parse_args(argv)
 
@@ -75,8 +97,18 @@ def main(argv: list[str] | None = None) -> int:
         print(to_markdown(compare_datasets(reference, drifted)))
         return 0
 
-    report = compare_datasets(read_csv(args.reference), read_csv(args.current))
-    return _emit(report, args)
+    reference, current = read_csv(args.reference), read_csv(args.current)
+    if args.window_size is not None:
+        try:
+            windowed = windowed_drift(
+                reference, current, window_size=args.window_size,
+                sustained_windows=args.sustained_windows,
+            )
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        return _emit_windowed(windowed, args)
+    return _emit(compare_datasets(reference, current), args)
 
 
 if __name__ == "__main__":

@@ -36,7 +36,8 @@ current rows ───┘        │
 
 - `ml_drift_monitor/stats.py` — statistics from scratch (quantiles, PSI, KS with correct tie handling, JS divergence, chi-square with unseen-category pooling, total variation, Cramér's V, chi-square p-values via a from-scratch incomplete gamma, per-category share breakdown).
 - `ml_drift_monitor/monitor.py` — comparison engine, thresholds, severity roll-up.
-- `ml_drift_monitor/report.py` — Markdown and JSON renderers.
+- `ml_drift_monitor/windowed.py` — drift timeline over consecutive windows of current data (onset, streaks, sustained drift).
+- `ml_drift_monitor/report.py` — Markdown and JSON renderers (single-batch and windowed).
 - `ml_drift_monitor/sample.py` — seeded synthetic data generator with optional injected drift.
 - `ml_drift_monitor/cli.py` — `demo` and `compare` commands; `--fail-on-drift` exits 2 for CI gating.
 
@@ -123,13 +124,46 @@ for row in category_breakdown(reference, current):    # largest move first
 # basic present -30% / team new +20% / pro present +10%
 ```
 
+## When did it drift? Windowed timeline
+
+One batch comparison says *whether* the current data drifted, not
+*when* it started or whether it was a one-off blip. `windowed_drift`
+splits the current rows (in the order given — pass them time-ordered)
+into consecutive windows, compares each against the same reference,
+and summarises the timeline: per-window verdicts, first
+warning/drift window, longest consecutive drift streak, whether
+drift was sustained (`sustained_windows`, default 2, in a row — the
+distinction worth paging on), and per-feature alert counts. A
+trailing partial window under half the window size is merged into
+the previous window rather than judged alone on noisy statistics;
+its true row span is always reported.
+
+```python
+from ml_drift_monitor import sample, windowed_drift, windowed_to_markdown
+
+reference = sample.generate(1000, seed=42)       # seeded synthetic demo data
+current = (sample.generate(1000, seed=43)
+           + sample.generate(1000, seed=44, drift=True))
+report = windowed_drift(reference, current, window_size=500)
+print(report.verdicts)            # ['stable', 'stable', 'drift', 'drift']
+print(report.first_drift_window)  # 2
+print(report.sustained_drift)     # True
+print(windowed_to_markdown(report))
+```
+
+```bash
+python3 -m ml_drift_monitor.cli compare reference.csv current.csv     --window-size 500 --format json --fail-on-drift
+# exit 2 if any window drifted; sustained_drift in the report is the
+# blip-vs-moved-distribution triage signal (--sustained-windows N)
+```
+
 ## Tests
 
-50 tests cover the statistics (including KS tie handling, JS bounds, total variation, Cramér's V, chi-square p-values against known critical values, and per-category breakdowns), severity roll-up, schema/type/missing-rate checks, custom thresholds (including rejection of inverted, negative, or non-finite cut-offs), report rendering, the seeded generator, and the CLI (demo, CSV compare, JSON output, `--fail-on-drift` exit code).
+65 tests cover the statistics (including KS tie handling, JS bounds, total variation, Cramér's V, chi-square p-values against known critical values, and per-category breakdowns), severity roll-up, schema/type/missing-rate checks, custom thresholds (including rejection of inverted, negative, or non-finite cut-offs), report rendering, the windowed timeline (onset/streak/sustained drift, trailing-window merging, parameter validation), the seeded generator, and the CLI (demo, CSV compare, windowed compare, JSON output, `--fail-on-drift` exit code).
 
 ## Limitations
 
-- Batch comparison only — no streaming/windowed monitoring or alert delivery (email/Slack); wire the JSON report or exit code into your own scheduler/CI.
+- Batch comparison (single or windowed timeline) only — no streaming ingestion or alert delivery (email/Slack); wire the JSON report or exit code into your own scheduler/CI. Windowed rows are taken in the order given, so time-ordering is the caller's job.
 - Univariate checks per feature; no multivariate drift (e.g. classifier two-sample tests) or concept drift against labels.
 - PSI bins come from reference quantiles; very small reference samples make bins and thresholds noisy — treat sub-~200-row comparisons as indicative.
 - Thresholds are rules of thumb, not significance tests; tune them per feature via `Thresholds` for your domain.
